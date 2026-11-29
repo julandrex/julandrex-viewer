@@ -257,7 +257,7 @@ button{font-family:inherit;}
 .cs-card{background:var(--bg2);border-radius:14px;padding:18px 8px;text-align:center;border:1px solid var(--line);}
 .cs-val{font-size:28px;font-weight:700;font-family:'IBM Plex Mono',monospace;line-height:1;margin-bottom:6px;}
 .cs-lbl{font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;line-height:1.2;}
-.cs-bar-wrap{background:var(--bg2);border-radius:10px;padding:12px 16px;margin-top:0;}
+.cs-bar-wrap{background:transparent;border-radius:10px;padding:0;margin-top:0;}
 .cs-bar-hdr{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
 .cs-bar-lbl{font-size:11px;color:var(--t3);text-transform:uppercase;letter-spacing:.5px;}
 .cs-bar-pct{font-size:13px;font-weight:700;color:var(--t1);}
@@ -3348,22 +3348,28 @@ function _hwDraw(box,y,m){
   h3=Math.round((h3+adj3)*10)/10; h12=Math.round((h12+adj(a12))*10)/10;
   var t3=_hwTarget(a3,qEnd,0.25), t12=_hwTarget(a12,_hwEnd(y,11),1);   // cible du TRIMESTRE ENTIER ; cible de l'ANNÉE CIVILE entière
   box.innerHTML='';
+  // [29/11 carte trimestre] cadre degrade turquoise/bleu, fond bleu petrole, texte clair (independant du theme clair/sombre)
+  var qframe=document.createElement("div"); qframe.className="hw-quarter";
+  qframe.style.cssText="padding:1.5px;border-radius:16px;background:linear-gradient(135deg,#2dd4bf 0%,#38bdf8 55%,#818cf8 100%);box-shadow:0 6px 18px rgba(45,212,191,.25);";
+  var qcard=document.createElement("div");
+  qcard.style.cssText="border-radius:14.5px;padding:12px 14px 11px;color:#fff;background:linear-gradient(135deg,#0f4c5c 0%,#0e3a5e 55%,#1b2f6b 100%);";
   var hdr=document.createElement("div"); hdr.className="cs-bar-hdr";
-  var lbl=document.createElement("span"); lbl.className="cs-bar-lbl"; lbl.textContent=["T1","T2","T3","T4"][Math.floor(m/3)]+" "+y+" — Heures prestées";
-  var val=document.createElement("span"); val.className="cs-bar-pct"; val.textContent=_hwNum(h3)+" h"+(t3&&t3.h>0?" / "+_hwNum(t3.h)+" h":"");
+  var lbl=document.createElement("span"); lbl.className="cs-bar-lbl"; lbl.style.color="#a7f3d0"; lbl.textContent=["T1","T2","T3","T4"][Math.floor(m/3)]+" "+y+" — Heures prestées";
+  var val=document.createElement("span"); val.className="cs-bar-pct"; val.style.color="#fff"; val.textContent=_hwNum(h3)+" h"+(t3&&t3.h>0?" / "+_hwNum(t3.h)+" h":"");
   if(t3) val.title="Cible du trimestre : "+_hwNum(t3.th)+" h/semaine × "+_hwNum(t3.weeks)+" semaines par an ÷ 4"+(t3.frac<1?" (au prorata de votre contrat)":"");
-  hdr.appendChild(lbl); hdr.appendChild(val); box.appendChild(hdr);
+  hdr.appendChild(lbl); hdr.appendChild(val); qcard.appendChild(hdr);
   if(t3&&t3.h>0){
     var pct=Math.min(100,Math.round(h3/t3.h*100));
-    var track=document.createElement("div"); track.className="cs-bar-track";
+    var track=document.createElement("div"); track.className="cs-bar-track"; track.style.background="rgba(255,255,255,.16)";
     var fill=document.createElement("div"); fill.className="cs-bar-fill"; fill.style.width=pct+"%";
     var pl=document.createElement("div"); pl.className="cs-bar-pct-lbl"; pl.textContent=pct+"%";
-    track.appendChild(fill); track.appendChild(pl); box.appendChild(track);
+    track.appendChild(fill); track.appendChild(pl); qcard.appendChild(track);
   }
-  var cum=document.createElement("div"); cum.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;";
+  var cum=document.createElement("div"); cum.style.cssText="font-size:10px;color:rgba(255,255,255,.66);margin-top:5px;";
   cum.textContent="Cumul du 1er "+_HW_MN[qs]+" au "+new Date(y,m+1,0).getDate()+" "+_HW_MN[m]+" — repart à 0 au 1er "+_HW_MN[(qs+3)%12];
-  box.appendChild(cum);
-  if(adj3){ var al=document.createElement("div"); al.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;cursor:pointer;"; al.textContent="dont ajustements validés : "+_hrsFmt(adj3)+" (⏱ Mes heures)"; al.onclick=openMesHeures; box.appendChild(al); }
+  qcard.appendChild(cum);
+  if(adj3){ var al=document.createElement("div"); al.style.cssText="font-size:10px;color:#fcd34d;margin-top:3px;cursor:pointer;"; al.textContent="dont ajustements validés : "+_hrsFmt(adj3)+" (⏱ Mes heures)"; al.onclick=openMesHeures; qcard.appendChild(al); }
+  qframe.appendChild(qcard); box.appendChild(qframe);
   // [29/11 carte Année] année civile du mois affiché : cadre dégradé or/violet, fond bleu nuit, texte clair (indépendant du thème clair/sombre)
   var frame=document.createElement("div"); frame.className="hw-year";
   frame.style.cssText="margin-top:11px;padding:1.5px;border-radius:16px;background:linear-gradient(135deg,#f5c542 0%,#c084fc 55%,#38bdf8 100%);box-shadow:0 6px 18px rgba(168,85,247,.28);";
