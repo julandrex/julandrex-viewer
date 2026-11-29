@@ -2602,7 +2602,7 @@ var JLX_CACHE_SESSION_ON=true;
 function _jlxCacheGet(k){ try{ return (JLX_CACHE_SESSION_ON?sessionStorage:localStorage).getItem(k); }catch(e){ return null; } }
 function _jlxCacheSet(k,v){ try{ (JLX_CACHE_SESSION_ON?sessionStorage:localStorage).setItem(k,v); }catch(e){} }
 // Efface toutes les copies de planning de ce navigateur. Renvoie le nombre de copies effacées.
-function _jlxPurgeCache(){
+function _jlxPurgeCache(){ try{ _HW.mois={}; window._hwHO={}; window._myContrat=null; window._hwCP=null; window._hwCPid=null; }catch(e){} // [2026-11-29] HEURES_GLISSANTES
   var n=0; if(!JLX_CACHE_SESSION_ON) return n;
   ['localStorage','sessionStorage'].forEach(function(nom){
     try{ var s=window[nom], ks=[], i, k; for(i=0;i<s.length;i++){ k=s.key(i); if(k&&k.indexOf('jlx_c_')===0) ks.push(k); }
@@ -3203,7 +3203,7 @@ function _rpInfo(r){
 //   · doublé  : les deux font l'intégralité du poste, affiché comme un poste normal (pas de marque).
 function vIsMe(id){ return me&&(id==me.local_id||id==me.id); }
 // [2026-10-27 horaires du jour] Horaire du jour : planning.hours_override = { 'AAAA-MM-JJ': { poste: { start, end } } }
-function vHO(dk,pid){ var x=null; [planning&&planning.hours_override, window._qHO].forEach(function(h){ if(!x&&h&&h[dk]&&h[dk][pid]) x=h[dk][pid]; }); return (x&&(x.start||x.end))?x:null; }
+function vHO(dk,pid){ var x=null; [planning&&planning.hours_override, window._qHO, window._hwHO].forEach(function(h){ if(!x&&h&&h[dk]&&h[dk][pid]) x=h[dk][pid]; }); return (x&&(x.start||x.end))?x:null; }
 // [2026-11-21 N16-VENDREDI] Horaire du poste CE jour-là (startByDow / endByDow / endOnHoliday publiés par le gestionnaire), puis horaire du jour (vHO).
 // Quand l'heure de début change (n16 le vendredi), le nom suit l'horaire comme dans le gestionnaire : « 18-09 / Garde 18h–09h ».
 function vPDay(p,dk){
@@ -3254,6 +3254,121 @@ function excShort(label){
   var k=l.toLowerCase();
   if(map[k]) return map[k];
   return l.length>7?l.slice(0,6)+'.':l;
+}
+// [2026-11-29] HEURES_GLISSANTES — heures prestées sur 3 mois glissants + année glissante, cible selon le temps de travail
+var _HW={mois:{},ttl:10*60*1000};          // mois lus (cache en mémoire, jamais écrit dans le navigateur) : {t, d:{shifts,posts,hours_override}|null}
+window._hwHO={};
+var _HW_MN=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+function _hwIsGen(){ return /g[ée]n[ée]raliste/i.test((me&&me.role)||''); }
+function _hwKey(y,m){ return y+'-'+('0'+(m+1)).slice(-2); }
+function _hwWindow(y,m,n){ var out=[]; for(var i=n-1;i>=0;i--){ var d=new Date(y,m-i,1); out.push({y:d.getFullYear(),m:d.getMonth()}); } return out; }
+function _hwEnd(y,m){ return dkStr(y,m,new Date(y,m+1,0).getDate()); }
+function _hwNum(n){ return (+n||0).toLocaleString('fr-BE',{maximumFractionDigits:1}); }
+function _hwLabel(a,b){ var t=function(w,withY){ return _HW_MN[w.m]+(withY?' '+w.y:''); };
+  var s=t(a,a.y!==b.y)+' → '+t(b,true); return s.charAt(0).toUpperCase()+s.slice(1); }
+// Lecture d'un mois (remplaçable pour les essais)
+function _hwFetch(y,m){
+  return Promise.resolve(sb.from("planning_months").select("shifts,posts,hours_override").eq("hospital_id",CFG.hospital).eq("year",y).eq("month",m).maybeSingle())
+    .then(function(r){ return (r&&!r.error&&r.data)?r.data:null; });
+}
+// Temps de travail du médecin connecté (viewer_my_contrat) : lu une fois par médecin ; en cas d'échec, pas de cible
+function _hwContrat(){
+  var id=me&&(me.local_id!=null?me.local_id:me.id);
+  if(window._myContrat&&window._myContrat.id===id) return Promise.resolve();
+  if(window._hwCP&&window._hwCPid===id) return window._hwCP;
+  window._hwCPid=id;
+  window._hwCP=Promise.resolve(sb.rpc('viewer_my_contrat',{p_token:_jlxTok()})).then(function(r){
+    window._myContrat=(r&&!r.error&&r.data&&typeof r.data==='object')?Object.assign({id:id,ok:true},r.data):{id:id,ok:false};
+  },function(){ window._myContrat={id:id,ok:false}; });
+  return window._hwCP;
+}
+// Lit les 12 mois jusqu'au mois affiché (le mois affiché vient de « planning », déjà chargé) ; un mois lu est gardé 10 min
+function _hwEnsure(y,m){
+  var jobs=[];
+  _hwWindow(y,m,12).forEach(function(w){
+    if(w.y===y&&w.m===m) return;
+    var k=_hwKey(w.y,w.m), c=_HW.mois[k];
+    if(c&&Date.now()-c.t<_HW.ttl) return;
+    jobs.push(_hwFetch(w.y,w.m).then(function(d){ _HW.mois[k]={t:Date.now(),d:d}; },function(){ /* garde la copie précédente, sinon mois « non lu » */ }));
+  });
+  jobs.push(_hwContrat());
+  return Promise.all(jobs).then(function(){
+    var ho={}; Object.keys(_HW.mois).forEach(function(k){ var d=_HW.mois[k].d; if(d&&d.hours_override) Object.assign(ho,d.hours_override); });
+    window._hwHO=ho;
+  });
+}
+// Mes heures d'un mois (mêmes règles que la barre précédente) ; null = mois non lu
+function _hwMonthHours(y,m){
+  var shifts,posts;
+  if(y===cy&&m===cm&&planning){ shifts=planning.shifts||{}; posts=planning.posts||[]; }
+  else{ var c=_HW.mois[_hwKey(y,m)]; if(!c) return null; if(!c.d) return 0; shifts=c.d.shifts||{}; posts=c.d.posts||[]; }
+  var tot=0, days=new Date(y,m+1,0).getDate();
+  for(var d=1;d<=days;d++){
+    var dk=dkStr(y,m,d), dayS=shifts[dk]||{};
+    Object.keys(dayS).forEach(function(pid){
+      var part=vMyPart(dk,pid,dayS[pid]); if(!part) return;
+      var post=null; for(var i=0;i<posts.length;i++){ if(posts[i].id===pid){ post=posts[i]; break; } }
+      if(!post) return;
+      var p=vPH(post,dk); if(!p||!p.start||!p.end) return;
+      var sh=parseInt(p.start.split(":")[0]),sm=parseInt(p.start.split(":")[1]);
+      var eh=parseInt(p.end.split(":")[0]),em=parseInt(p.end.split(":")[1]);
+      var dur=(eh*60+em-sh*60-sm); if(dur<=0) dur+=24*60;
+      if(pid==='b'){ var dw=new Date(y,m,d).getDay(); if(dw>=1&&dw<=5&&dayS['smur-n']!=null&&vIsMe(dayS['smur-n'])) dur=(19*60)-(sh*60+sm); }
+      tot+=vMyHours(part,dur/60);
+    });
+    myExcFor(dk).forEach(function(ex){ tot+=(+ex.hours||0); });
+  }
+  return tot;
+}
+// Cible d'une fenêtre : h/semaine × semaines travaillées par an × part de l'année, au prorata des jours de contrat
+function _hwTarget(a,b,part){
+  var c=window._myContrat; if(!c||!c.ok||!(+c.target_hours>0)) return null;
+  var th=+c.target_hours, weeks=/assistant/i.test((me&&me.role)||'')?46:43.5, frac=1;
+  if(c.contract_start||c.contract_end){
+    var nd=function(x,y){ return Math.round((new Date(y+'T12:00:00')-new Date(x+'T12:00:00'))/86400000)+1; };
+    var cs=(c.contract_start&&String(c.contract_start)>a)?String(c.contract_start):a;
+    var ce=(c.contract_end&&String(c.contract_end)<b)?String(c.contract_end):b;
+    frac=ce<cs?0:nd(cs,ce)/nd(a,b);
+  }
+  return {h:Math.round(th*weeks*part*frac*10)/10,th:th,weeks:weeks,frac:frac,part:part};
+}
+function _hwFill(box){
+  if(!box) return;
+  var y=cy,m=cm;
+  box.textContent='Calcul des heures…'; box.style.cssText='font-size:12px;color:var(--t3);';
+  _hwEnsure(y,m).then(function(){ if(!box.isConnected||cy!==y||cm!==m) return; box.style.cssText=''; _hwDraw(box,y,m); });
+}
+function _hwDraw(box,y,m){
+  var w12=_hwWindow(y,m,12), qs=Math.floor(m/3)*3;
+  var a3=dkStr(y,qs,1), qEnd=_hwEnd(y,qs+2), a12=dkStr(w12[0].y,w12[0].m,1), b=_hwEnd(y,m);
+  var h3=0,h12=0,miss=0;
+  w12.forEach(function(w){ var h=_hwMonthHours(w.y,w.m); if(h===null){ miss++; h=0; } h12+=h; if(w.y===y&&w.m>=qs) h3+=h; }); // h3 = du 1er mois du trimestre au mois affiché
+  var adj=function(lo){ return (window._myHeures||[]).filter(function(x){ return x.status==='applied'&&String(x.day)>=lo&&String(x.day)<=b; }).reduce(function(n,x){ return n+(+x.hours||0); },0); };
+  var adj3=adj(a3);
+  h3=Math.round((h3+adj3)*10)/10; h12=Math.round((h12+adj(a12))*10)/10;
+  var t3=_hwTarget(a3,qEnd,0.25), t12=_hwTarget(a12,b,1);   // cible du TRIMESTRE ENTIER ; cible annuelle sur les 12 mois affichés
+  box.innerHTML='';
+  var hdr=document.createElement("div"); hdr.className="cs-bar-hdr";
+  var lbl=document.createElement("span"); lbl.className="cs-bar-lbl"; lbl.textContent=["T1","T2","T3","T4"][Math.floor(m/3)]+" "+y+" — Heures prestées";
+  var val=document.createElement("span"); val.className="cs-bar-pct"; val.textContent=_hwNum(h3)+" h"+(t3&&t3.h>0?" / "+_hwNum(t3.h)+" h":"");
+  if(t3) val.title="Cible du trimestre : "+_hwNum(t3.th)+" h/semaine × "+_hwNum(t3.weeks)+" semaines par an ÷ 4"+(t3.frac<1?" (au prorata de votre contrat)":"");
+  hdr.appendChild(lbl); hdr.appendChild(val); box.appendChild(hdr);
+  if(t3&&t3.h>0){
+    var pct=Math.min(100,Math.round(h3/t3.h*100));
+    var track=document.createElement("div"); track.className="cs-bar-track";
+    var fill=document.createElement("div"); fill.className="cs-bar-fill"; fill.style.width=pct+"%";
+    var pl=document.createElement("div"); pl.className="cs-bar-pct-lbl"; pl.textContent=pct+"%";
+    track.appendChild(fill); track.appendChild(pl); box.appendChild(track);
+  }
+  var cum=document.createElement("div"); cum.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;";
+  cum.textContent="Cumul du 1er "+_HW_MN[qs]+" au "+new Date(y,m+1,0).getDate()+" "+_HW_MN[m]+" — repart à 0 au 1er "+_HW_MN[(qs+3)%12];
+  box.appendChild(cum);
+  if(adj3){ var al=document.createElement("div"); al.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;cursor:pointer;"; al.textContent="dont ajustements validés : "+_hrsFmt(adj3)+" (⏱ Mes heures)"; al.onclick=openMesHeures; box.appendChild(al); }
+  var yr=document.createElement("div"); yr.style.cssText="margin-top:9px;padding-top:7px;border-top:1px solid var(--line);font-size:12px;color:var(--t2);display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;";
+  var yl=document.createElement("span"); yl.textContent="Année glissante ("+_hwLabel(w12[0],w12[11])+")";
+  var yv=document.createElement("b"); yv.style.cssText="color:var(--t1);font-size:13px;"; yv.textContent=_hwNum(h12)+" h"+(t12&&t12.h>0?" / "+_hwNum(t12.h)+" h":"")+(miss?" (mois manquants : "+miss+")":"");
+  if(t12) yv.title="Cible sur 12 mois : "+_hwNum(t12.th)+" h/semaine × "+_hwNum(t12.weeks)+" semaines"+(t12.frac<1?" (au prorata de votre contrat)":"");
+  yr.appendChild(yl); yr.appendChild(yv); box.appendChild(yr);
 }
 function renderCalPerso(){
   if(!planning||!me) return;
@@ -3513,74 +3628,9 @@ function renderCalPerso(){
     }
     statsDiv.appendChild(cgCard);
   }
-  var tQ=Math.floor(cm/3);
-  var qStart=tQ*3,qEnd=qStart+2;
-  // [2026-10-11] CIBLE_TRIMESTRE — cible = (heures/semaine × semaines travaillées par an) ÷ 4, comme la cible annuelle du gestionnaire
-  // (40 h → 1 740 h/an → 435 h ; assistants : 46 semaines) ; prorata des jours de contrat présents dans le trimestre.
-  var _th=(me.target_hours!=null&&+me.target_hours>0)?+me.target_hours:(+me.weekly_hours||40);
-  var _isAss=/assistant/i.test(me.role||'');
-  var _weeks=_isAss?46:43.5;
-  var _qFull=_th*_weeks/4;
-  var _qA=dkStr(cy,qStart,1), _qB=dkStr(cy,qEnd,new Date(cy,qEnd+1,0).getDate());
-  var _frac=1;
-  if(me.contract_start||me.contract_end){
-    var _cs=(me.contract_start&&String(me.contract_start)>_qA)?String(me.contract_start):_qA;
-    var _ce=(me.contract_end&&String(me.contract_end)<_qB)?String(me.contract_end):_qB;
-    var _nd=function(a,b){ return Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/86400000)+1; };
-    _frac=_ce<_cs?0:_nd(_cs,_ce)/_nd(_qA,_qB);
-  }
-  var contractH=Math.round(_qFull*_frac*10)/10;
-  var qShifts=window._qShifts||planning.shifts||{};
-  var qHours=0;
-  for(var qi=qStart;qi<=qEnd;qi++){
-    var qDays2=new Date(cy,qi+1,0).getDate();
-    for(var qd2=1;qd2<=qDays2;qd2++){
-      var qDk2=dkStr(cy,qi,qd2);
-      var qDayS=qShifts[qDk2]||{};
-      Object.keys(qDayS).forEach(function(pid){
-        var did=qDayS[pid];
-        var qpart=vMyPart(qDk2,pid,did);
-        if(qpart){
-          for(var pp=0;pp<posts.length;pp++){
-            if(posts[pp].id===pid){
-              var p=vPH(posts[pp],qDk2); // [2026-10-27 horaires du jour]
-              if(p.start&&p.end){
-                var sh=parseInt(p.start.split(":")[0]),sm=parseInt(p.start.split(":")[1]);
-                var eh=parseInt(p.end.split(":")[0]),em2=parseInt(p.end.split(":")[1]);
-                var dur=(eh*60+em2-sh*60-sm);
-                if(dur<=0)dur+=24*60;             // [2026-10-14] DUREE_24H — une garde 9h–9h (début = fin) dure 24 h, pas 0 h
-                // même règle que le tuile du mois : poste B suivi de SMUR-N le même jour en semaine → B finit à 19 h
-                if(pid==='b'){ var _dw=new Date(cy,qi,qd2).getDay(); if(_dw>=1&&_dw<=5&&qDayS['smur-n']!=null&&vIsMe(qDayS['smur-n'])) dur=(19*60)-(sh*60+sm); }
-                qHours+=vMyHours(qpart,dur/60);   // poste scindé : seulement ma part
-              }
-              break;
-            }
-          }
-        }
-      });
-      myExcFor(qDk2).forEach(function(ex){qHours+=(+ex.hours||0);});
-    }
-  }
-  // [2026-10-06] MES_HEURES : ajustements acceptés par le gestionnaire dans le trimestre affiché
-  var qAdj=(window._myHeures||[]).filter(function(a){ if(a.status!=='applied') return false; var y=+String(a.day).slice(0,4), mo=+String(a.day).slice(5,7)-1; return y===cy&&mo>=qStart&&mo<=qEnd; })
-    .reduce(function(n,a){ return n+(+a.hours||0); },0);
-  qHours+=qAdj;
-  qHours=Math.round(qHours*10)/10;
-  var pct=contractH>0?Math.min(100,Math.round(qHours/contractH*100)):0;
-  var qNames=["T1","T2","T3","T4"];
-  var qLabel=qNames[tQ]+" "+cy;
-  var barDiv=document.createElement("div"); barDiv.className="cs-bar-wrap";
-  var barHdr=document.createElement("div"); barHdr.className="cs-bar-hdr";
-  var barLbl=document.createElement("span"); barLbl.className="cs-bar-lbl"; barLbl.textContent=qLabel+" — Heures prestees";
-  var barPct=document.createElement("span"); barPct.className="cs-bar-pct"; barPct.textContent=qHours+"h / "+contractH+"h"; barPct.title="Cible du trimestre : "+_th+" h/semaine × "+String(_weeks).replace('.',',')+" semaines par an ÷ 4"+(_frac<1?" (au prorata de votre contrat)":"");
-  barHdr.appendChild(barLbl); barHdr.appendChild(barPct); barDiv.appendChild(barHdr);
-  var barTrack=document.createElement("div"); barTrack.className="cs-bar-track";
-  var barFill=document.createElement("div"); barFill.className="cs-bar-fill";
-  barFill.style.width=pct+"%";
-  var barPctLbl=document.createElement("div"); barPctLbl.className="cs-bar-pct-lbl"; barPctLbl.textContent=pct+"%";
-  barTrack.appendChild(barFill); barTrack.appendChild(barPctLbl); barDiv.appendChild(barTrack);
-  if(qAdj){ var qAdjL=document.createElement("div"); qAdjL.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;cursor:pointer;"; qAdjL.textContent="dont ajustements validés : "+_hrsFmt(qAdj)+" (⏱ Mes heures)"; qAdjL.onclick=openMesHeures; barDiv.appendChild(qAdjL); }
-  bottom.appendChild(barDiv);
+  // [2026-11-29] HEURES_GLISSANTES — barre « heures prestées » sur 3 mois glissants jusqu'au mois affiché, cible selon le temps de
+  // travail de chacun, année glissante ; pas de barre pour les médecins généralistes (leurs heures du mois restent dans la tuile « Heures »).
+  if(!_hwIsGen()){ var barDiv=document.createElement("div"); barDiv.className="cs-bar-wrap"; bottom.appendChild(barDiv); _hwFill(barDiv); }
   ga.appendChild(bottom);
 }
 
