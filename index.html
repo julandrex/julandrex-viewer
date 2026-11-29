@@ -3633,7 +3633,7 @@ function renderCalPerso(){
     var cgSrc=Array.isArray(cgMy.abs)?cgMy.abs:(window._allIndispos||((planning&&planning.indispos)||[])).filter(function(ind){return ind&&(ind.docId==me.local_id||ind.docId==me.id);});
     cgSrc.forEach(function(a){ if(a&&a.type==="conge"&&a.start) _desidDaysIn(a.start,a.end,cgLo,cgHi,cgPos); });
     (window._myDesids||[]).forEach(function(row){
-      if(!row||row.status==="archived"||row.status==="rejected") return;
+      if(!row||row.status!=="pending") return; // [29/11] seule une fiche encore en attente compte (une fiche validée est déjà traitée par le gestionnaire)
       (row.requests||[]).forEach(function(r){ if(r&&r.type==="c"&&r.status!=="refused"&&r.date_start) _desidDaysIn(r.date_start,r.date_end,cgLo,cgHi,cgAtt); });
     });
     var cgUsed=Object.keys(cgPos).length;
