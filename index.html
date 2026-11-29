@@ -3340,13 +3340,13 @@ function _hwFill(box){
 }
 function _hwDraw(box,y,m){
   var w12=_hwWindow(y,m,12), qs=Math.floor(m/3)*3;
-  var a3=dkStr(y,qs,1), qEnd=_hwEnd(y,qs+2), a12=dkStr(w12[0].y,w12[0].m,1), b=_hwEnd(y,m);
+  var a3=dkStr(y,qs,1), qEnd=_hwEnd(y,qs+2), a12=dkStr(y,0,1), b=_hwEnd(y,m);
   var h3=0,h12=0,miss=0;
-  w12.forEach(function(w){ var h=_hwMonthHours(w.y,w.m); if(h===null){ miss++; h=0; } h12+=h; if(w.y===y&&w.m>=qs) h3+=h; }); // h3 = du 1er mois du trimestre au mois affiché
+  w12.forEach(function(w){ var h=_hwMonthHours(w.y,w.m); if(h===null){ if(w.y===y) miss++; h=0; } if(w.y===y) h12+=h; if(w.y===y&&w.m>=qs) h3+=h; }); // h3 = du 1er mois du trimestre au mois affiché
   var adj=function(lo){ return (window._myHeures||[]).filter(function(x){ return x.status==='applied'&&String(x.day)>=lo&&String(x.day)<=b; }).reduce(function(n,x){ return n+(+x.hours||0); },0); };
   var adj3=adj(a3);
   h3=Math.round((h3+adj3)*10)/10; h12=Math.round((h12+adj(a12))*10)/10;
-  var t3=_hwTarget(a3,qEnd,0.25), t12=_hwTarget(a12,b,1);   // cible du TRIMESTRE ENTIER ; cible annuelle sur les 12 mois affichés
+  var t3=_hwTarget(a3,qEnd,0.25), t12=_hwTarget(a12,_hwEnd(y,11),1);   // cible du TRIMESTRE ENTIER ; cible de l'ANNÉE CIVILE entière
   box.innerHTML='';
   var hdr=document.createElement("div"); hdr.className="cs-bar-hdr";
   var lbl=document.createElement("span"); lbl.className="cs-bar-lbl"; lbl.textContent=["T1","T2","T3","T4"][Math.floor(m/3)]+" "+y+" — Heures prestées";
@@ -3364,11 +3364,34 @@ function _hwDraw(box,y,m){
   cum.textContent="Cumul du 1er "+_HW_MN[qs]+" au "+new Date(y,m+1,0).getDate()+" "+_HW_MN[m]+" — repart à 0 au 1er "+_HW_MN[(qs+3)%12];
   box.appendChild(cum);
   if(adj3){ var al=document.createElement("div"); al.style.cssText="font-size:10px;color:#94a3b8;margin-top:3px;cursor:pointer;"; al.textContent="dont ajustements validés : "+_hrsFmt(adj3)+" (⏱ Mes heures)"; al.onclick=openMesHeures; box.appendChild(al); }
-  var yr=document.createElement("div"); yr.style.cssText="margin-top:9px;padding-top:7px;border-top:1px solid var(--line);font-size:12px;color:var(--t2);display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;";
-  var yl=document.createElement("span"); yl.textContent="Année glissante ("+_hwLabel(w12[0],w12[11])+")";
-  var yv=document.createElement("b"); yv.style.cssText="color:var(--t1);font-size:13px;"; yv.textContent=_hwNum(h12)+" h"+(t12&&t12.h>0?" / "+_hwNum(t12.h)+" h":"")+(miss?" (mois manquants : "+miss+")":"");
-  if(t12) yv.title="Cible sur 12 mois : "+_hwNum(t12.th)+" h/semaine × "+_hwNum(t12.weeks)+" semaines"+(t12.frac<1?" (au prorata de votre contrat)":"");
-  yr.appendChild(yl); yr.appendChild(yv); box.appendChild(yr);
+  // [29/11 carte Année] année civile du mois affiché : cadre dégradé or/violet, fond bleu nuit, texte clair (indépendant du thème clair/sombre)
+  var frame=document.createElement("div"); frame.className="hw-year";
+  frame.style.cssText="margin-top:11px;padding:1.5px;border-radius:16px;background:linear-gradient(135deg,#f5c542 0%,#c084fc 55%,#38bdf8 100%);box-shadow:0 6px 18px rgba(168,85,247,.28);";
+  var card=document.createElement("div");
+  card.style.cssText="border-radius:14.5px;padding:12px 14px 11px;color:#fff;background:linear-gradient(135deg,#17356a 0%,#0e2a4e 55%,#2a1b66 100%);";
+  var eb=document.createElement("div"); eb.style.cssText="font-size:11px;font-weight:800;letter-spacing:.16em;color:#f5c542;";
+  eb.textContent="★ ANNÉE "+y;
+  card.appendChild(eb);
+  var rw=document.createElement("div"); rw.style.cssText="display:flex;align-items:flex-end;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:5px;";
+  var big=document.createElement("div"); big.style.cssText="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;";
+  var bn=document.createElement("span"); bn.style.cssText="font-size:30px;line-height:1;font-weight:800;letter-spacing:-.01em;"; bn.textContent=_hwNum(h12)+" h";
+  big.appendChild(bn);
+  if(t12&&t12.h>0){ var bt=document.createElement("span"); bt.style.cssText="font-size:13px;color:rgba(255,255,255,.72);"; bt.textContent="sur "+_hwNum(t12.h)+" h"; big.appendChild(bt); }
+  rw.appendChild(big);
+  if(t12&&t12.h>0){
+    var yp=Math.round(h12/t12.h*100);
+    var chip=document.createElement("span"); chip.style.cssText="font-size:11px;font-weight:700;color:#f5c542;background:rgba(245,197,66,.16);border:1px solid rgba(245,197,66,.5);border-radius:999px;padding:2px 10px;white-space:nowrap;";
+    chip.textContent=yp+" % de l'objectif"; rw.appendChild(chip);
+    card.appendChild(rw);
+    var ytr=document.createElement("div"); ytr.style.cssText="height:8px;border-radius:99px;background:rgba(255,255,255,.14);margin-top:9px;overflow:hidden;";
+    var yfl=document.createElement("div"); yfl.style.cssText="height:100%;border-radius:99px;background:linear-gradient(90deg,#f5c542,#fb923c);width:"+Math.min(100,yp)+"%;";
+    ytr.appendChild(yfl); card.appendChild(ytr);
+    frame.title="Objectif de l'année : "+_hwNum(t12.th)+" h/semaine × "+_hwNum(t12.weeks)+" semaines"+(t12.frac<1?" (au prorata de votre contrat)":"");
+  } else { card.appendChild(rw); }
+  var yf=document.createElement("div"); yf.style.cssText="font-size:10.5px;color:rgba(255,255,255,.62);margin-top:7px;";
+  yf.textContent="Cumul du 1er janv. au "+new Date(y,m+1,0).getDate()+" "+_HW_MN[m]+(miss?" · mois manquants : "+miss:"");
+  card.appendChild(yf);
+  frame.appendChild(card); box.appendChild(frame);
 }
 function renderCalPerso(){
   if(!planning||!me) return;
