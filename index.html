@@ -4249,7 +4249,15 @@ function renderBadge(){
 function togglePanel(){
   const p=document.getElementById('exch-panel');
   p.classList.toggle('show');
-  if(p.classList.contains('show'))renderPanel();
+  if(p.classList.contains('show')){
+    if(window._xMs) renderPanel();
+    else{ // [30/11] l'alerte « veille » a besoin de mes postes : on les charge d'abord (2,5 s max), puis on affiche UNE fois
+      var _l=document.getElementById('exch-list'); if(_l&&exchanges.length) _l.innerHTML='<div class="ld">Chargement…</div>';
+      Promise.race([_cxMonths(),new Promise(function(r){ setTimeout(function(){ r(null); },2500); })]).then(function(ms){
+        if(ms&&!window._xMs) window._xMs=ms; if(p.classList.contains('show')) renderPanel();
+      },function(){ if(p.classList.contains('show')) renderPanel(); });
+    }
+  }
 }
 
 function renderPanel(){
@@ -4599,10 +4607,16 @@ function _xPropActs(r,isMe2,refused){
   if(mine) return '<div style="width:100%;"><div style="'+box+'">✓ Votre proposition est envoyée à <b>'+_xe(_xDocName(r.proposer_id))+'</b>, qui choisira parmi les réponses reçues.</div>'
     +'<button class="xbtn cancel" onclick="cancelX(\''+mine.id+'\')" style="margin-top:6px;">Retirer ma proposition</button></div>';
   var _ev=window._xMs?_xEveTxt(window._xMs,r.proposer_date):'';
-  return (_ev?'<div style="width:100%;font-size:11.5px;color:var(--warn);background:rgba(245,158,11,.1);border-radius:8px;padding:6px 9px;margin-bottom:6px;">⚠️ '+_xe(_ev)+'</div>':'')
-    +'<button class="xbtn accept" onclick="offerX(\''+r.id+'\')">✓ Je prends ce poste</button>'
-    +(_cxOn()?'<button class="xbtn" onclick="counterX(\''+r.id+'\')" style="margin-left:4px">⇄ Proposer un de mes postes</button>':'')
-    +'<button class="xbtn cancel" onclick="rejectX(\''+r.id+'\')" style="margin-left:4px">✕ Refuser</button>';
+  // [30/11] alerte AU-DESSUS ; boutons sur leurs propres lignes, texte lisible (avant : tout dans une ligne flex, boutons écrasés)
+  var _bs='padding:11px 8px;font-size:13px;line-height:1.25;';
+  var _cx=_cxOn();
+  return '<div style="width:100%;">'
+    +(_ev?'<div style="font-size:12px;line-height:1.45;color:var(--warn);background:rgba(245,158,11,.1);border-radius:8px;padding:8px 10px;margin-bottom:9px;">⚠️ '+_xe(_ev)+'</div>':'')
+    +'<div style="display:flex;flex-wrap:wrap;gap:7px;">'
+    +'<button class="xbtn accept" onclick="offerX(\''+r.id+'\')" style="flex:1 1 100%;'+_bs+'">✓ Je prends ce poste</button>'
+    +(_cx?'<button class="xbtn" onclick="counterX(\''+r.id+'\')" style="flex:1 1 calc(60% - 4px);background:var(--bg3);color:var(--t1);border:1px solid var(--b);'+_bs+'">⇄ Proposer un de mes postes</button>':'')
+    +'<button class="xbtn cancel" onclick="rejectX(\''+r.id+'\')" style="flex:1 1 '+(_cx?'calc(40% - 4px)':'100%')+';'+_bs+'">✕ Refuser</button>'
+    +'</div></div>';
 }
 async function _xRefresh(){
   try{ var fr=await sb.from('exchange_requests').select('*').eq('hospital_id',CFG.hospital).neq('status','cancelled').order('created_at',{ascending:false});
